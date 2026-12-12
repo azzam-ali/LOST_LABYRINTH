@@ -1,0 +1,74 @@
+#pragma once
+#include "Graph.h"
+
+const int FLOORS = 3;
+const int ROWS = 3;
+const int COLS = 9;   // 3 x 9 = 27 rooms per floor
+
+class Dungeon {
+public:
+    int layout[FLOORS][ROWS][COLS];  // 2D arrays hold the room ids of each floor
+    Graph graph;
+    int startRoom, exitRoom;
+
+    int roomId(int f, int r, int c) { return f * 27 + r * 9 + c; }
+    int floorOf(int id) { return id / 27; }
+    int rowOf(int id) { return (id % 27) / 9; }
+    int colOf(int id) { return id % 9; }
+
+    Dungeon() {
+        // fill the layout arrays with room ids
+        for (int f = 0; f < FLOORS; f++)
+            for (int r = 0; r < ROWS; r++)
+                for (int c = 0; c < COLS; c++)
+                    layout[f][r][c] = roomId(f, r, c);
+
+        for (int f = 0; f < FLOORS; f++) {
+            // every row is a straight corridor
+            for (int r = 0; r < ROWS; r++)
+                for (int c = 0; c < COLS - 1; c++)
+                    graph.addEdge(roomId(f, r, c), roomId(f, r, c + 1), false);
+
+            // vertical corridors join the rows (so the floor stays connected)
+            graph.addEdge(roomId(f, 0, 2), roomId(f, 1, 2), false);
+            graph.addEdge(roomId(f, 0, 8), roomId(f, 1, 8), false);
+            graph.addEdge(roomId(f, 1, 0), roomId(f, 2, 0), false);
+            graph.addEdge(roomId(f, 1, 5), roomId(f, 2, 5), false);
+        }
+
+        // ladders: floor 1 -> 2 at bottom right, floor 2 -> 3 at top left
+        graph.addEdge(roomId(0, 2, 8), roomId(1, 2, 8), true);
+        graph.addEdge(roomId(1, 0, 0), roomId(2, 0, 0), true);
+
+        startRoom = roomId(0, 0, 0);
+        exitRoom = roomId(2, 2, 8);
+    }
+
+    // draws one floor, P = player, S = start, L = ladder, E = exit
+    void printFloor(int f, int playerRoom) {
+        cout << "\n===== FLOOR " << f + 1 << " =====\n";
+        for (int r = 0; r < ROWS; r++) {
+            for (int c = 0; c < COLS; c++) {
+                int id = layout[f][r][c];
+                char sym = ' ';
+                if (id == startRoom) sym = 'S';
+                if (id == exitRoom) sym = 'E';
+                if ((f == 0 && r == 2 && c == 8) || (f == 1 && r == 0 && c == 0)) sym = 'L';
+                if ((f == 1 && r == 2 && c == 8) || (f == 2 && r == 0 && c == 0)) sym = 'L';
+                if (id == playerRoom) sym = 'P';
+                cout << "[" << sym << "]";
+                if (c < COLS - 1) cout << "-";
+            }
+            cout << "\n";
+            if (r < ROWS - 1) {
+                // print | under the columns that have a vertical corridor
+                for (int c = 0; c < COLS; c++) {
+                    if (graph.hasEdge(layout[f][r][c], layout[f][r + 1][c])) cout << " | ";
+                    else cout << "   ";
+                    cout << " ";
+                }
+                cout << "\n";
+            }
+        }
+    }
+};

@@ -1,12 +1,21 @@
+#pragma once
 #include "Graph.h"
 
 const int FLOORS = 3;
 const int ROWS = 3;
 const int COLS = 9;   // 3 x 9 = 27 rooms per floor
 
+// what is inside one room (monsters will be added later)
+struct Room {
+    bool visited;
+    int itemId;       // 0 = nothing, otherwise an id from the item hash table
+    Room() { visited = false; itemId = 0; }
+};
+
 class Dungeon {
 public:
     int layout[FLOORS][ROWS][COLS];  // 2D arrays hold the room ids of each floor
+    Room rooms[TOTAL_ROOMS];         // one Room per vertex id
     Graph graph;
     int startRoom, exitRoom;
 
@@ -41,15 +50,31 @@ public:
 
         startRoom = roomId(0, 0, 0);
         exitRoom = roomId(2, 2, 8);
+
+        // place items in rooms (20 = Ancient Map, 10/11/12 = potions)
+        rooms[roomId(0, 0, 4)].itemId = 20;
+        rooms[roomId(1, 1, 3)].itemId = 20;
+        rooms[roomId(2, 2, 3)].itemId = 20;
+        rooms[roomId(0, 2, 2)].itemId = 12;
+        rooms[roomId(1, 2, 6)].itemId = 10;
+        rooms[roomId(2, 0, 5)].itemId = 11;
     }
 
-    // draws one floor, P = player, S = start, L = ladder, E = exit
+    // the room BFS should lead to: the ladder going up, or the exit on floor 3
+    int targetRoom(int floor) {
+        if (floor == 0) return roomId(0, 2, 8);
+        if (floor == 1) return roomId(1, 0, 0);
+        return exitRoom;
+    }
+
+    // draws one floor, P = player, S = start, L = ladder, E = exit, . = visited
     void printFloor(int f, int playerRoom) {
         cout << "\n===== FLOOR " << f + 1 << " =====\n";
         for (int r = 0; r < ROWS; r++) {
             for (int c = 0; c < COLS; c++) {
                 int id = layout[f][r][c];
                 char sym = ' ';
+                if (rooms[id].visited) sym = '.';
                 if (id == startRoom) sym = 'S';
                 if (id == exitRoom) sym = 'E';
                 if ((f == 0 && r == 2 && c == 8) || (f == 1 && r == 0 && c == 0)) sym = 'L';

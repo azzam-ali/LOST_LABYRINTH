@@ -1,3 +1,4 @@
+#pragma once
 // array based stack, stores the rooms the player came from (for undo)
 const int STACK_SIZE = 100;
 

@@ -2,33 +2,33 @@
 #include "Dungeon.h"
 #include "ArrayQueue.h"
 
-// ---------- DFS (recursive) : stays on the current floor ----------
+// ---------- DFS (recursive) : one floor, or floor = -1 for all 81 rooms ----------
 // seen[] stops us from visiting a room twice, order[] stores the visit order
 void dfsVisit(Dungeon& d, int room, int floor, bool seen[], int order[], int& count) {
     seen[room] = true;
     order[count] = room;
     count++;
     for (Edge* e = d.graph.getEdges(room); e != NULL; e = e->next) {
-        if (d.floorOf(e->to) == floor && !seen[e->to])
+        if ((floor == -1 || d.floorOf(e->to) == floor) && !seen[e->to])
             dfsVisit(d, e->to, floor, seen, order, count);   // go deeper first
     }
 }
 
-void showDFS(Dungeon& d, int start) {
+void showDFS(Dungeon& d, int start, bool allFloors) {
     bool seen[TOTAL_ROOMS];
     int order[TOTAL_ROOMS];
     int count = 0;
     for (int i = 0; i < TOTAL_ROOMS; i++) seen[i] = false;
 
-    dfsVisit(d, start, d.floorOf(start), seen, order, count);
+    dfsVisit(d, start, allFloors ? -1 : d.floorOf(start), seen, order, count);
 
-    cout << "\n--- MAP: DFS exploration order (this floor) ---\n  ";
+    cout << "\n--- MAP: DFS exploration order (" << (allFloors ? "all floors" : "this floor") << ") ---\n  ";
     for (int i = 0; i < count; i++) {
         cout << order[i];
         if (i < count - 1) cout << " -> ";
         if ((i + 1) % 9 == 0 && i < count - 1) cout << "\n  ";
     }
-    cout << "\n(" << count << " rooms reachable on this floor)\n";
+    cout << "\n(" << count << " rooms reachable " << (allFloors ? "in the whole dungeon" : "on this floor") << ")\n";
 }
 
 // ---------- BFS (array queue) : shortest path ----------
@@ -84,5 +84,11 @@ void showBFS(Dungeon& d, int start) {
         if (i < len - 1) cout << " -> ";
         if ((i + 1) % 9 == 0 && i < len - 1) cout << "\n  ";
     }
+    cout << "\nGo: ";
+    for (int i = 1; i < len; i++) {
+        cout << d.directionName(path[i - 1], path[i]);
+        if (i < len - 1) cout << ", ";
+        if (i % 8 == 0 && i < len - 1) cout << "\n    ";
+    }
     cout << "\nShortest route: " << len - 1 << " moves.\n";
-}
+}

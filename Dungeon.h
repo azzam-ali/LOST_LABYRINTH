@@ -8,8 +8,15 @@ const int COLS = 9;   // 3 x 9 = 27 rooms per floor
 // what is inside one room (monsters will be added later)
 struct Room {
     bool visited;
-    int itemId;       // 0 = nothing, otherwise an id from the item hash table
-    Room() { visited = false; itemId = 0; }
+    int itemId;          // 0 = nothing, otherwise an id from the item hash table
+    int monsters[3];     // monster type ids (keys of the AVL tree) waiting in this room
+    int monsterCount;    // 0 = no monsters (or room already cleared)
+    Room() {
+        visited = false;
+        itemId = 0;
+        monsterCount = 0;
+        for (int i = 0; i < 3; i++) monsters[i] = 0;
+    }
 };
 
 class Dungeon {
@@ -23,7 +30,11 @@ public:
     int floorOf(int id) { return id / 27; }
     int rowOf(int id) { return (id % 27) / 9; }
     int colOf(int id) { return id % 9; }
-
+    // puts one monster type into a room (max 3 per room)
+    void addMonster(int room, int typeId) {
+        if (rooms[room].monsterCount < 3)
+            rooms[room].monsters[rooms[room].monsterCount++] = typeId;
+    }
     Dungeon() {
         // fill the layout arrays with room ids
         for (int f = 0; f < FLOORS; f++)
@@ -58,6 +69,32 @@ public:
         rooms[roomId(0, 2, 2)].itemId = 12;
         rooms[roomId(1, 2, 6)].itemId = 10;
         rooms[roomId(2, 0, 5)].itemId = 11;
+        // place monsters (ids 101-110 are the monster types in the AVL tree)
+// floor 1: easy monsters
+        addMonster(roomId(0, 0, 3), 101);
+        addMonster(roomId(0, 1, 3), 102);
+        addMonster(roomId(0, 1, 5), 101);
+        addMonster(roomId(0, 1, 5), 102);      // two monsters in one room
+        addMonster(roomId(0, 2, 4), 103);
+        // floor 2: medium monsters
+        addMonster(roomId(1, 0, 3), 103);
+        addMonster(roomId(1, 0, 6), 104);
+        addMonster(roomId(1, 1, 1), 102);
+        addMonster(roomId(1, 1, 1), 104);
+        addMonster(roomId(1, 1, 7), 105);
+        addMonster(roomId(1, 2, 1), 104);
+        addMonster(roomId(1, 2, 1), 105);
+        addMonster(roomId(1, 2, 4), 106);
+        // floor 3: hard monsters, the Warden guards the only way to the exit
+        addMonster(roomId(2, 0, 2), 106);
+        addMonster(roomId(2, 0, 7), 107);
+        addMonster(roomId(2, 1, 4), 108);
+        addMonster(roomId(2, 1, 6), 107);
+        addMonster(roomId(2, 1, 6), 108);
+        addMonster(roomId(2, 2, 1), 109);
+        addMonster(roomId(2, 2, 6), 109);
+        addMonster(roomId(2, 2, 6), 106);
+        addMonster(roomId(2, 2, 7), 110);
     }
 
     // the room BFS should lead to: the ladder going up, or the exit on floor 3

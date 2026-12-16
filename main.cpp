@@ -4,7 +4,7 @@
 #include "MapTools.h"
 #include "VisitHistory.h"
 #include "AVLTree.h"
-
+#include "Combat.h"
 // reads a number safely (typing a letter will not break the game)
 int readInt() {
     int x;
@@ -78,9 +78,19 @@ void bestiaryMenu(AVLTree& db) {
         else cout << "Invalid choice.\n";
     }
 }
+// shows a banner when the player changes floor (ladder up or down)
+void checkFloorChange(Dungeon& dungeon, int oldRoom, int newRoom) {
+    int a = dungeon.floorOf(oldRoom);
+    int b = dungeon.floorOf(newRoom);
+    if (a == b) return;
+    cout << "\n##################################\n";
+    if (b > a) cout << "  You climb the ladder up to FLOOR " << b + 1 << "...\n";
+    else       cout << "  You climb back down to FLOOR " << b + 1 << "...\n";
+    cout << "##################################\n";
+}
 
-// called every time the player enters a room
-void enterRoom(Dungeon& dungeon, Player& player, ItemHashTable& db, int room) {
+// called every time the player enters a room. Returns false if the player died here.
+bool enterRoom(Dungeon& dungeon, Player& player, ItemHashTable& db, AVLTree& monsterDB, int room) {
     Room& r = dungeon.rooms[room];
 
     if (!r.visited) {
@@ -88,6 +98,14 @@ void enterRoom(Dungeon& dungeon, Player& player, ItemHashTable& db, int room) {
         player.roomsExplored++;     // only counts new rooms
     }
 
+    // monsters in this room? fight first
+    if (r.monsterCount > 0) {
+        bool survived = runCombat(player, db, monsterDB, r.monsters, r.monsterCount);
+        if (!survived) return false;
+        r.monsterCount = 0;         // room is cleared, monsters will not come back
+    }
+
+    // loot
     if (r.itemId != 0) {
         Item* it = db.find(r.itemId);   // hash table lookup
         if (it != NULL) {
@@ -97,6 +115,32 @@ void enterRoom(Dungeon& dungeon, Player& player, ItemHashTable& db, int room) {
         }
         r.itemId = 0;                   // item is taken
     }
+    return true;
+}
+
+void printStats(Player& player) {
+    cout << "  Monsters defeated : " << player.monstersKilled << "\n"
+        << "  Rooms explored    : " << player.roomsExplored << "\n"
+        << "  Damage dealt      : " << player.damageDealt << "\n"
+        << "  Potions used      : " << player.potionsUsed << "\n";
+}
+
+void escapeSequence(Player& player) {
+    cout << "\n==========================================\n";
+    cout << "  The Warden crumbles to dust...\n";
+    cout << "  A heavy door groans open at the end of the hall.\n";
+    cout << "  Cold, fresh air and daylight pour in.\n";
+    cout << "  You step outside. YOU ESCAPED THE LOST LABYRINTH!\n";
+    cout << "==========================================\n";
+    printStats(player);
+    cout << "  Health left       : " << player.health << "/" << player.maxHealth << "\n";
+}
+
+void gameOver(Player& player) {
+    cout << "\n==========================================\n";
+    cout << "  GAME OVER - the labyrinth claims another soul.\n";
+    cout << "==========================================\n";
+    printStats(player);
 }
 
 int main() {
@@ -112,12 +156,12 @@ int main() {
     player.giveStartingKit();
 
     int current = dungeon.startRoom;
-    enterRoom(dungeon, player, itemDB, current);
+    enterRoom(dungeon, player, itemDB, monsterDB, current);
     history.record(current);
 
     cout << "=== THE LOST LABYRINTH ===\n";
 
-    while (current != dungeon.exitRoom) {
+    while (current != dungeon.exitRoom && player.isAlive()) {
         dungeon.printFloor(dungeon.floorOf(current), current);
 
         cout << "\nHP: "; player.printHealthBar(); cout << "\n";
@@ -173,20 +217,25 @@ int main() {
         else if (choice == 0) {
             if (undoStack.isEmpty()) cout << "Nothing to undo!\n";
             else {
+                int oldRoom = current;
                 current = undoStack.pop();
+                checkFloorChange(dungeon, oldRoom, current);
                 history.record(current);
             }
         }
         else if (choice >= 1 && choice <= n) {
             undoStack.push(current);      // remember where we came from
+            int oldRoom = current;
             current = options[choice - 1];
-            enterRoom(dungeon, player, itemDB, current);
+            checkFloorChange(dungeon, oldRoom, current);
+            enterRoom(dungeon, player, itemDB, monsterDB, current);   // may start a fight
             history.record(current);
         }
         else cout << "Invalid choice.\n";
     }
 
-    if (current == dungeon.exitRoom) cout << "\nYou escaped the labyrinth!\n";
+    if (!player.isAlive()) gameOver(player);
+    else if (current == dungeon.exitRoom) escapeSequence(player);
 
     // keeps the console window open in Visual Studio
     cout << "\nPress Enter to close...";

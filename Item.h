@@ -68,7 +68,7 @@ class ItemHashTable {
     HashNode* table[SIZE];
     int count;
 
-    int hashFunc(int id) { return id % SIZE; }
+    int hashFunc(int id) { return (id % SIZE + SIZE) % SIZE; }   // never negative
 
 public:
     ItemHashTable() {

@@ -31,6 +31,10 @@ class Inventory {
         string na = ia ? ia->name : "";
         string nb = ib ? ib->name : "";
         if (byPower) {
+            // weapons first, then potions, then the rest
+            int ta = ia ? ia->type : ITEM_MISC;
+            int tb = ib ? ib->type : ITEM_MISC;
+            if (ta != tb) return ta < tb;
             int pa = ia ? ia->power : 0;
             int pb = ib ? ib->power : 0;
             if (pa != pb) return pa > pb;     // strongest first
@@ -125,7 +129,7 @@ public:
     }
 
     // Insertion sort on the linked list (re-links nodes, no copying).
-    // byPower = true  -> strongest first, ties by name
+    // byPower = true  -> weapons by damage, then potions by healing
     // byPower = false -> alphabetical by name
     // O(n^2) worst case, O(n) if already sorted
     void insertionSort(ItemHashTable& table, bool byPower) {
@@ -183,12 +187,13 @@ public:
             out << cur->itemId << " " << cur->quantity << "\n";
     }
 
+    // a damaged file puts the stream in the fail state
     void load(istream& in) {
         clear();
-        int n, id, q;
-        in >> n;
+        int n = 0, id = 0, q = 0;
+        if (!(in >> n) || n < 0 || n > 100) { in.setstate(ios::failbit); return; }
         for (int i = 0; i < n; i++) {
-            in >> id >> q;
+            if (!(in >> id >> q) || q <= 0) { in.setstate(ios::failbit); return; }
             addItem(id, q);
         }
     }

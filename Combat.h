@@ -5,8 +5,7 @@
 #include "EncounterQueue.h"
 #include "MonsterRing.h"
 #include "CombatLog.h"
-
-int readInt();   // defined in main.cpp (safe number input)
+#include "Input.h"
 
 // [#####-----] 12/30
 void printMonsterBar(MonsterInstance& m) {
@@ -58,8 +57,11 @@ int chooseWeapon(Player& player, ItemHashTable& items, MonsterType* t) {
     }
     cout << "  0. Bare hands\nChoice: ";
     int c = readInt();
-    if (c >= 1 && c <= n) return ids[c - 1];
-    return -1;
+    while (c < 0 || c > n) {              // a typo must not waste the turn
+        cout << "Choose 0-" << n << ": ";
+        c = readInt();
+    }
+    return c == 0 ? -1 : ids[c - 1];
 }
 
 // Runs one whole fight. Returns true if the player survived.
@@ -74,18 +76,24 @@ bool runCombat(Player& player, ItemHashTable& items, AVLTree& db, int monsterIds
     // 1) every monster of the room is looked up in the AVL tree and queued
     for (int i = 0; i < count; i++) {
         MonsterType* t = db.search(monsterIds[i]);
-        if (t != NULL) pending.enqueue(MonsterInstance(*t));   // own health per instance
+        if (t == NULL) continue;
+        pending.enqueue(MonsterInstance(*t));                  // own health per instance
     }
 
     // 2) the first two in the queue step into the circle
     MonsterInstance temp;
     while (ring.size() < 2 && pending.dequeue(temp)) ring.add(temp);
 
-    cout << "\n!!! MONSTERS BLOCK YOUR WAY !!!\n";
+    cout << "\n!!! " << (count > 1 ? "MONSTERS BLOCK" : "A MONSTER BLOCKS") << " YOUR WAY !!!\n";
+    for (int i = 0; i < count; i++) {
+        MonsterType* t = db.search(monsterIds[i]);
+        if (t != NULL) cout << "  " << t->name << " - " << t->description << "\n";
+    }
 
     while (player.isAlive() && ring.size() > 0) {
         showFight(player, ring, pending, db, items);
-        cout << "  1. Attack\n  2. Use a potion\n  3. Combat log\nChoice: ";
+        cout << "  1. Attack\n  2. Drink a potion (" << player.countPotions(items)
+             << " left)\n  3. Combat log\nChoice: ";
         int c = readInt();
         bool turnUsed = false;
 
@@ -97,13 +105,15 @@ bool runCombat(Player& player, ItemHashTable& items, AVLTree& db, int monsterIds
             }
             if (target < 1 || target > ring.size()) { cout << "Invalid target.\n"; continue; }
 
+
             RingNode* node = ring.getAt(target - 1);
             MonsterType* t = db.search(node->monster.typeId);
             int w = chooseWeapon(player, items, t);
             int dmg = player.calcAttackDamage(w, items, t->weakness, t->resistance);
 
+            int before = node->monster.currentHealth;
             node->monster.takeDamage(dmg);
-            player.damageDealt += dmg;
+            player.damageDealt += before - node->monster.currentHealth;   // no overkill
 
             string wname = "bare hands";
             cout << "You hit " << t->name << " for " << dmg << " damage!";
@@ -157,4 +167,4 @@ bool runCombat(Player& player, ItemHashTable& items, AVLTree& db, int monsterIds
     cout << "\nThe room is quiet again. You won!\n";
     log.showRecent(5);
     return true;
-}
+}

@@ -65,4 +65,5 @@ public:
     }
 
     int getSize() { return size; }
+    HistNode* getHead() { return head; }     // used by the save system
 };

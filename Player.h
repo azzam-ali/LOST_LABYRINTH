@@ -69,17 +69,30 @@ public:
         return true;
     }
 
-    // Weakest potion that still makes sense: used by the "quick heal" option
-    // (picks the first potion in the inventory)
+    // "Quick heal": the smallest potion that fills the missing HP, so big
+    // potions are not wasted. If none is big enough, the biggest one. O(n)
     bool quickHeal(ItemHashTable& table) {
         if (health == maxHealth) { cout << "You are already at full health.\n"; return false; }
+        int missing = maxHealth - health;
+        Item* best = NULL;
         for (InvNode* cur = inventory.getHead(); cur != NULL; cur = cur->next) {
             Item* it = table.find(cur->itemId);
-            if (it && it->type == ITEM_POTION)
-                return usePotion(it->id, table);
+            if (it == NULL || it->type != ITEM_POTION) continue;
+            if (best == NULL) best = it;
+            else if (best->power < missing) { if (it->power > best->power) best = it; }
+            else if (it->power >= missing && it->power < best->power) best = it;
         }
-        cout << "You have no potions!\n";
-        return false;
+        if (best == NULL) { cout << "You have no potions!\n"; return false; }
+        return usePotion(best->id, table);
+    }
+
+    int countPotions(ItemHashTable& table) {
+        int total = 0;
+        for (InvNode* cur = inventory.getHead(); cur != NULL; cur = cur->next) {
+            Item* it = table.find(cur->itemId);
+            if (it != NULL && it->type == ITEM_POTION) total += cur->quantity;
+        }
+        return total;
     }
 
     // Damage dealt by one attack with the given weapon (-1 = bare hands).
@@ -129,7 +142,8 @@ public:
     }
 
     void load(istream& in) {
-        in >> name;                       // names are stored without spaces
+        getline(in >> ws, name);          // a whole line, so spaces are allowed
+        if (!name.empty() && name[name.size() - 1] == '\r') name.erase(name.size() - 1);
         in >> health >> maxHealth >> baseAttack >> hasMap
             >> monstersKilled >> roomsExplored >> damageDealt >> potionsUsed;
         inventory.load(in);

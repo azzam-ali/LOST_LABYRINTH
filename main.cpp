@@ -1,20 +1,13 @@
+#include "Input.h"
 #include "Dungeon.h"
-#include "MoveStack.h"
-#include "Player.h"
 #include "MapTools.h"
-#include "VisitHistory.h"
 #include "AVLTree.h"
 #include "Combat.h"
-// reads a number safely (typing a letter will not break the game)
-int readInt() {
-    int x;
-    while (!(cin >> x)) {
-        cin.clear();
-        cin.ignore(10000, '\n');
-        cout << "Please enter a number: ";
-    }
-    return x;
-}
+#include "SaveLoad.h"
+#include "Stats.h"
+#include "Leaderboard.h"
+
+const char* const SCORE_FILE = "leaderboard.txt";
 
 // small record used only for the AVL demo
 MonsterType demoMonster(int id) {
@@ -78,14 +71,17 @@ void bestiaryMenu(AVLTree& db) {
         else cout << "Invalid choice.\n";
     }
 }
+
 // shows a banner when the player changes floor (ladder up or down)
 void checkFloorChange(Dungeon& dungeon, int oldRoom, int newRoom) {
     int a = dungeon.floorOf(oldRoom);
     int b = dungeon.floorOf(newRoom);
     if (a == b) return;
+    const char* mood[3] = { "The Flooded Cellars.", "The Abandoned Barracks.", "The Black Halls." };
     cout << "\n##################################\n";
     if (b > a) cout << "  You climb the ladder up to FLOOR " << b + 1 << "...\n";
     else       cout << "  You climb back down to FLOOR " << b + 1 << "...\n";
+    cout << "  " << mood[b] << "\n";
     cout << "##################################\n";
 }
 
@@ -118,128 +114,217 @@ bool enterRoom(Dungeon& dungeon, Player& player, ItemHashTable& db, AVLTree& mon
     return true;
 }
 
-void printStats(Player& player) {
-    cout << "  Monsters defeated : " << player.monstersKilled << "\n"
-        << "  Rooms explored    : " << player.roomsExplored << "\n"
-        << "  Damage dealt      : " << player.damageDealt << "\n"
-        << "  Potions used      : " << player.potionsUsed << "\n";
-}
-
 void escapeSequence(Player& player) {
     cout << "\n==========================================\n";
-    cout << "  The Warden crumbles to dust...\n";
+    cout << "  The Warden has fallen.\n";
     cout << "  A heavy door groans open at the end of the hall.\n";
     cout << "  Cold, fresh air and daylight pour in.\n";
     cout << "  You step outside. YOU ESCAPED THE LOST LABYRINTH!\n";
     cout << "==========================================\n";
-    printStats(player);
-    cout << "  Health left       : " << player.health << "/" << player.maxHealth << "\n";
+    cout << "  Health left: " << player.health << "/" << player.maxHealth << "\n";
 }
 
-void gameOver(Player& player) {
+void gameOver() {
     cout << "\n==========================================\n";
     cout << "  GAME OVER - the labyrinth claims another soul.\n";
     cout << "==========================================\n";
-    printStats(player);
 }
 
-int main() {
-    Dungeon dungeon;
-    MoveStack undoStack;
-    VisitHistory history;
-    ItemHashTable itemDB;          // item database (hash table)
-    itemDB.loadDefaults();
-    AVLTree monsterDB;             // monster type database (AVL tree)
-    monsterDB.loadDefaults();
+int finalScore(Player& player, bool escaped) {
+    int score = player.monstersKilled * 100 + player.roomsExplored * 10
+              + player.damageDealt - player.potionsUsed * 20;
+    if (escaped) score += 1000 + player.health * 5;
+    return score > 0 ? score : 0;
+}
 
-    Player player("Hero");
-    player.giveStartingKit();
+// end screen: statistics (bubble sort) and leaderboard (merge sort)
+void finishGame(Player& player, bool escaped) {
+    if (escaped) escapeSequence(player);
+    else gameOver();
+    showStats(player);
 
-    int current = dungeon.startRoom;
-    enterRoom(dungeon, player, itemDB, monsterDB, current);
-    history.record(current);
+    ScoreEntry e;
+    e.name = player.name;
+    e.score = finalScore(player, escaped);
+    e.escaped = escaped ? 1 : 0;
+    e.kills = player.monstersKilled;
+    e.rooms = player.roomsExplored;
+    cout << "\n  FINAL SCORE: " << e.score << "\n";
 
-    cout << "=== THE LOST LABYRINTH ===\n";
+    Leaderboard board;
+    board.load(SCORE_FILE);
+    board.add(e);
+    if (!board.save(SCORE_FILE)) cout << "(Could not write " << SCORE_FILE << ")\n";
+    board.display();
 
-    while (current != dungeon.exitRoom && player.isAlive()) {
-        dungeon.printFloor(dungeon.floorOf(current), current);
+    cout << "Press Enter to return to the main menu...";
+    readLine();
+}
 
-        cout << "\nHP: "; player.printHealthBar(); cout << "\n";
-        cout << "You are in room " << current << " (Floor " << dungeon.floorOf(current) + 1
-            << ", Row " << dungeon.rowOf(current) + 1
-            << ", Col " << dungeon.colOf(current) + 1 << ")\n";
+void drawScreen(GameState& g) {
+    Dungeon& dungeon = g.dungeon;
+    int current = g.current;
+    dungeon.printFloor(dungeon.floorOf(current), current);
+
+    cout << "\nHP: "; g.player.printHealthBar(); cout << "\n";
+    cout << "You are in room " << current << " (Floor " << dungeon.floorOf(current) + 1
+        << ", Row " << dungeon.rowOf(current) + 1
+        << ", Col " << dungeon.colOf(current) + 1 << ")\n";
+    cout << dungeon.describe(current) << "\n";
+}
+
+// plays until the player escapes, dies or quits to the main menu
+void playGame(GameState& g, ItemHashTable& itemDB, AVLTree& monsterDB, bool unsaved) {
+    Dungeon& dungeon = g.dungeon;
+    Player& player = g.player;
+
+    while (g.current != dungeon.exitRoom && player.isAlive()) {
+        drawScreen(g);
         cout << "Exits:\n";
 
         // list all neighbours of the current room
         int options[10];
         int n = 0;
-        for (Edge* e = dungeon.graph.getEdges(current); e != NULL; e = e->next) {
+        for (Edge* e = dungeon.graph.getEdges(g.current); e != NULL && n < 10; e = e->next) {
             options[n] = e->to;
             n++;
-            cout << "  " << n << ". Room " << e->to
-                << (e->isLadder ? " (ladder)" : " (corridor)") << "\n";
+            cout << "  " << n << ". " << dungeon.directionName(g.current, e->to)
+                << " -> room " << e->to << "\n";
         }
-        cout << "  0. Undo last move\n  -1. Quit\n  -2. Player info / inventory\n  -3. Quick heal\n";
-        cout << "  -4. Use map" << (player.hasMap ? "" : " (no map yet)") << "\n";
-        cout << "  -5. Visit history\n  -6. Bestiary (monster database)\nChoice: ";
+        cout << "Actions:\n"
+            << "   0. Undo last move          -4. Use map" << (player.hasMap ? "" : " (none yet)") << "\n"
+            << "  -1. Quit to main menu       -5. Visit history\n"
+            << "  -2. Player info/inventory   -6. Bestiary\n"
+            << "  -3. Quick heal              -7. Save game\n"
+            << "Choice: ";
 
         int choice = readInt();
 
-        if (choice == -1) break;
-        if (choice == -2) {
+        if (choice == -1) {
+            if (!unsaved) return;
+            cout << "Unsaved progress will be lost. Quit? (1 = yes, 0 = no): ";
+            if (readInt() == 1) return;
+        }
+        else if (choice == -2) {
             player.printStatus(itemDB);
             cout << "Sort inventory? (1 = by name, 2 = by damage, 0 = no): ";
             int s = readInt();
             if (s == 1 || s == 2) {
                 player.inventory.insertionSort(itemDB, s == 2);
                 player.inventory.display(itemDB);
+                unsaved = true;
             }
         }
         else if (choice == -3) {
-            player.quickHeal(itemDB);
+            if (player.quickHeal(itemDB)) unsaved = true;
         }
         else if (choice == -4) {
             if (!player.hasMap) cout << "You have not found a map yet!\n";
             else {
-                cout << "Map: 1 = DFS (explore order), 2 = BFS (shortest route): ";
+                cout << "Map: 1 = DFS (this floor), 2 = BFS (shortest route), 3 = DFS (all 81 rooms): ";
                 int m = readInt();
-                if (m == 1) showDFS(dungeon, current);
-                else if (m == 2) showBFS(dungeon, current);
+                if (m == 1) showDFS(dungeon, g.current, false);
+                else if (m == 2) showBFS(dungeon, g.current);
+                else if (m == 3) showDFS(dungeon, g.current, true);
+                else cout << "Invalid choice.\n";
+                cout << "Press Enter to continue...";
+                readLine();
             }
         }
         else if (choice == -5) {
-            history.showForward();
-            history.showBackward();
+            g.history.showForward();
+            g.history.showBackward();
+            cout << "Press Enter to continue...";
+            readLine();
         }
         else if (choice == -6) {
             bestiaryMenu(monsterDB);
         }
+        else if (choice == -7) {
+            if (saveGame(g, SAVE_FILE)) { cout << "\nGame saved.\n"; unsaved = false; }
+            else cout << "\nSave FAILED - check that the folder can be written to.\n";
+        }
         else if (choice == 0) {
-            if (undoStack.isEmpty()) cout << "Nothing to undo!\n";
+            if (g.undo.isEmpty()) cout << "Nothing to undo!\n";
             else {
-                int oldRoom = current;
-                current = undoStack.pop();
-                checkFloorChange(dungeon, oldRoom, current);
-                history.record(current);
+                int oldRoom = g.current;
+                g.current = g.undo.pop();
+                checkFloorChange(dungeon, oldRoom, g.current);
+                g.history.record(g.current);
+                unsaved = true;
             }
         }
         else if (choice >= 1 && choice <= n) {
-            undoStack.push(current);      // remember where we came from
-            int oldRoom = current;
-            current = options[choice - 1];
-            checkFloorChange(dungeon, oldRoom, current);
-            enterRoom(dungeon, player, itemDB, monsterDB, current);   // may start a fight
-            history.record(current);
+            g.undo.push(g.current);      // remember where we came from
+            int oldRoom = g.current;
+            g.current = options[choice - 1];
+            checkFloorChange(dungeon, oldRoom, g.current);
+            enterRoom(dungeon, player, itemDB, monsterDB, g.current);   // may start a fight
+            g.history.record(g.current);
+            unsaved = true;
         }
         else cout << "Invalid choice.\n";
     }
 
-    if (!player.isAlive()) gameOver(player);
-    else if (current == dungeon.exitRoom) escapeSequence(player);
+    finishGame(player, player.isAlive());
+}
 
-    // keeps the console window open in Visual Studio
-    cout << "\nPress Enter to close...";
-    cin.ignore(10000, '\n');
-    cin.get();
+void newGame(ItemHashTable& itemDB, AVLTree& monsterDB) {
+    GameState* g = new GameState;     // fresh dungeon, player, stack and history
+
+    cout << "Enter your name (Enter = Hero): ";
+    string name = readLine();
+    if (name.size() > 20) name = name.substr(0, 20);
+    if (!name.empty()) g->player.name = name;
+
+    g->player.giveStartingKit();
+    enterRoom(g->dungeon, g->player, itemDB, monsterDB, g->current);
+    g->history.record(g->current);
+
+    cout << "\nYou wake on cold stone, " << g->player.name << ". Your weapons are beside you.\n"
+        << "Somewhere three floors up is the only way out.\n"
+        << "Find the ladders, survive what lives here, and escape.\n";
+
+    playGame(*g, itemDB, monsterDB, true);
+    delete g;
+}
+
+void loadSavedGame(ItemHashTable& itemDB, AVLTree& monsterDB) {
+    GameState* g = new GameState;
+    if (loadGame(*g, SAVE_FILE, itemDB, monsterDB)) {
+        cout << "\nWelcome back, " << g->player.name << ".\n";
+        playGame(*g, itemDB, monsterDB, false);
+    }
+    else cout << "\nNo usable save found (" << SAVE_FILE << " is missing or damaged).\n";
+    delete g;
+}
+
+int main() {
+    ItemHashTable itemDB;          // item database (hash table)
+    itemDB.loadDefaults();
+    AVLTree monsterDB;             // monster type database (AVL tree)
+    monsterDB.loadDefaults();
+
+    while (true) {
+        cout << "\n======================================\n"
+            << "        THE LOST LABYRINTH\n"
+            << "======================================\n"
+            << "  1. New Game\n"
+            << "  2. Load Game\n"
+            << "  3. Leaderboard\n"
+            << "  4. Quit\n"
+            << "Choice: ";
+        int c = readInt();
+        if (c == 1) newGame(itemDB, monsterDB);
+        else if (c == 2) loadSavedGame(itemDB, monsterDB);
+        else if (c == 3) {
+            Leaderboard board;
+            board.load(SCORE_FILE);
+            board.display();
+        }
+        else if (c == 4) break;
+        else cout << "Invalid choice.\n";
+    }
+    cout << "Farewell.\n";
     return 0;
 }

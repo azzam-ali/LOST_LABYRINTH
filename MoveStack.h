@@ -11,6 +11,10 @@ public:
     bool isEmpty() { return top == -1; }
     bool isFull() { return top == STACK_SIZE - 1; }
 
+    // used by the save system: items from bottom (0) to top
+    int size() { return top + 1; }
+    int get(int i) { return data[i]; }
+
     void push(int room) {
         if (isFull()) {
             // stack full, throw away the oldest move

@@ -1,11 +1,12 @@
 #pragma once
+#include <string>
 #include "Graph.h"
 
 const int FLOORS = 3;
 const int ROWS = 3;
 const int COLS = 9;   // 3 x 9 = 27 rooms per floor
 
-// what is inside one room (monsters will be added later)
+// what is inside one room
 struct Room {
     bool visited;
     int itemId;          // 0 = nothing, otherwise an id from the item hash table
@@ -69,6 +70,10 @@ public:
         rooms[roomId(0, 2, 2)].itemId = 12;
         rooms[roomId(1, 2, 6)].itemId = 10;
         rooms[roomId(2, 0, 5)].itemId = 11;
+        // extra potions off the short route: a reward for exploring
+        rooms[roomId(0, 0, 7)].itemId = 10;
+        rooms[roomId(1, 0, 8)].itemId = 11;
+        rooms[roomId(2, 1, 1)].itemId = 11;
         // place monsters (ids 101-110 are the monster types in the AVL tree)
 // floor 1: easy monsters
         addMonster(roomId(0, 0, 3), 101);
@@ -79,11 +84,13 @@ public:
         // floor 2: medium monsters
         addMonster(roomId(1, 0, 3), 103);
         addMonster(roomId(1, 0, 6), 104);
+        addMonster(roomId(1, 1, 4), 102);      // guards the short way up
         addMonster(roomId(1, 1, 1), 102);
         addMonster(roomId(1, 1, 1), 104);
         addMonster(roomId(1, 1, 7), 105);
         addMonster(roomId(1, 2, 1), 104);
         addMonster(roomId(1, 2, 1), 105);
+        addMonster(roomId(1, 2, 1), 101);      // third one waits in the queue
         addMonster(roomId(1, 2, 4), 106);
         // floor 3: hard monsters, the Warden guards the only way to the exit
         addMonster(roomId(2, 0, 2), 106);
@@ -94,6 +101,7 @@ public:
         addMonster(roomId(2, 2, 1), 109);
         addMonster(roomId(2, 2, 6), 109);
         addMonster(roomId(2, 2, 6), 106);
+        addMonster(roomId(2, 2, 6), 103);      // third one waits in the queue
         addMonster(roomId(2, 2, 7), 110);
     }
 
@@ -102,6 +110,46 @@ public:
         if (floor == 0) return roomId(0, 2, 8);
         if (floor == 1) return roomId(1, 0, 0);
         return exitRoom;
+    }
+
+    // compass direction of a neighbouring room, as drawn on the map
+    string directionName(int from, int to) {
+        if (floorOf(to) > floorOf(from)) return "Ladder up";
+        if (floorOf(to) < floorOf(from)) return "Ladder down";
+        if (rowOf(to) < rowOf(from)) return "North";
+        if (rowOf(to) > rowOf(from)) return "South";
+        return colOf(to) > colOf(from) ? "East" : "West";
+    }
+
+    bool hasLadder(int id) {
+        for (Edge* e = graph.getEdges(id); e != NULL; e = e->next)
+            if (e->isLadder) return true;
+        return false;
+    }
+
+    // short text shown when the player is in a room
+    string describe(int id) {
+        if (id == startRoom) return "The cell where you woke up. There is no way back.";
+        if (id == exitRoom) return "Daylight leaks around the edges of a huge door.";
+        if (hasLadder(id)) return "An iron ladder is bolted to the wall.";
+        static const char* text[FLOORS][5] = {
+            { "Damp stone walls. Water drips somewhere ahead.",
+              "A dead torch hangs from a rusty bracket.",
+              "Old straw covers the floor. Something has nested here.",
+              "Moss grows thick between the cracked tiles.",
+              "A narrow passage that smells of wet earth." },
+            { "Broken weapon racks line an abandoned guard room.",
+              "Thick webs stretch across the ceiling.",
+              "Claw marks run along the walls.",
+              "A collapsed table and scattered bones.",
+              "The air turns cold and very still." },
+            { "Black stone, polished like a mirror.",
+              "Faded banners of a forgotten king.",
+              "Scorch marks spread across the floor.",
+              "You hear slow, heavy breathing far away.",
+              "A faint draught: fresh air cannot be far." }
+        };
+        return text[floorOf(id)][(id * 3 + rowOf(id)) % 5];
     }
 
     // draws one floor, P = player, S = start, L = ladder, E = exit, . = visited
@@ -120,7 +168,7 @@ public:
                 cout << "[" << sym << "]";
                 if (c < COLS - 1) cout << "-";
             }
-            cout << "\n";
+            cout << "   rooms " << layout[f][r][0] << "-" << layout[f][r][COLS - 1] << "\n";
             if (r < ROWS - 1) {
                 // print | under the columns that have a vertical corridor
                 for (int c = 0; c < COLS; c++) {
@@ -131,5 +179,6 @@ public:
                 cout << "\n";
             }
         }
+        cout << "P you  . explored  S start  L ladder  E exit\n";
     }
-};
+};
